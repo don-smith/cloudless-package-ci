@@ -71,7 +71,7 @@ jobs:
 
 To release:
 
-1. Set the same `version` in `cloudless.package.json` and `package.json` (`npm version <x.y.z> --no-git-tag-version` updates `package.json` and `package-lock.json`). Commit and push to `main`.
+1. Set the same `version` in `cloudless.package.json`, `package.json`, and the two root `version` fields of `package-lock.json`. Edit them by hand: `npm version` also reformats `package.json`. Commit and push to `main`.
 2. Run the workflow on `main` from the Actions tab and wait for it to pass.
 3. Tag and push: `git tag v<x.y.z> && git push origin v<x.y.z>`.
 
