@@ -1,0 +1,197 @@
+# The shared Cloudless Local Package workflow. Each Package repository calls it from
+# .github/workflows/package.yml:
+#
+#   on:
+#     push: { branches: [main], tags: ["v*"] }
+#     pull_request:
+#     workflow_dispatch:
+#   jobs:
+#     package:
+#       uses: don-smith/cloudless-package-ci/.github/workflows/package.yml@main
+#       permissions:
+#         contents: write
+#
+# Push to main or a PR: version check, then npm test on Linux.
+# Manual run: every test, build and zip check on macOS and Linux; publishes nothing.
+# A pushed v<version> tag: the same full run, then a GitHub Release.
+
+name: Package
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "24.20.0"
+  DEFAULT_RUST: "1.99.1"
+  CI_REPOSITORY: don-smith/cloudless-package-ci
+  CI_REF: main
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-24.04
+    outputs:
+      identity: ${{ steps.decide.outputs.identity }}
+      version: ${{ steps.decide.outputs.version }}
+      headless: ${{ steps.decide.outputs.headless }}
+      full: ${{ steps.decide.outputs.full }}
+      release: ${{ steps.decide.outputs.release }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: ${{ env.CI_REPOSITORY }}
+          ref: ${{ env.CI_REF }}
+          path: .package-ci
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Check versions and decide what this run does
+        id: decide
+        run: node .package-ci/scripts/check-versions.mjs --root . --event "$EVENT" --ref "$REF"
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+
+  quick:
+    name: test (ubuntu-24.04)
+    needs: version
+    if: needs.version.outputs.full != 'true'
+    runs-on: ubuntu-24.04
+    env:
+      CI: "true"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install Rust
+        run: |
+          if [ -f rust-toolchain.toml ]; then
+            rustup toolchain install
+          else
+            rustup toolchain install "$DEFAULT_RUST" --profile minimal
+            rustup override set "$DEFAULT_RUST"
+          fi
+          rustc --version
+      - name: Install GTK 3 development files
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - run: npm ci
+      - run: npm test
+
+  build:
+    name: build (${{ matrix.target }})
+    needs: version
+    if: needs.version.outputs.full == 'true'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+    env:
+      CI: "true"
+      CARGO_INCREMENTAL: "0"
+      IDENTITY: ${{ needs.version.outputs.identity }}
+      VERSION: ${{ needs.version.outputs.version }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: ${{ env.CI_REPOSITORY }}
+          ref: ${{ env.CI_REF }}
+          path: .package-ci
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install Rust
+        run: |
+          if [ -f rust-toolchain.toml ]; then
+            rustup toolchain install
+          else
+            rustup toolchain install "$DEFAULT_RUST" --profile minimal
+            rustup override set "$DEFAULT_RUST"
+          fi
+          rustc --version
+      - name: Install GTK 3 development files
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ matrix.target }}
+      - run: npm ci
+      - run: npm test
+      - name: Build
+        run: npm run build -- --target "$TARGET"
+      - name: Zip and check the build
+        run: node .package-ci/scripts/package-zip.mjs --dist dist --identity "$IDENTITY" --version "$VERSION" --target "$TARGET" --out release-assets
+      - name: Build headless
+        if: runner.os == 'Linux' && needs.version.outputs.headless == 'true'
+        run: npm run build:headless -- --target "$TARGET"
+      - name: Zip and check the headless build
+        if: runner.os == 'Linux' && needs.version.outputs.headless == 'true'
+        run: node .package-ci/scripts/package-zip.mjs --dist dist --identity "$IDENTITY" --version "$VERSION" --target "$TARGET" --suffix -headless --require-no-gtk --out release-assets
+      - name: Add setup scripts
+        if: runner.os == 'Linux'
+        run: |
+          for setup in dist/*-setup; do
+            [ -f "$setup" ] || continue
+            cp "$setup" release-assets/
+          done
+          ls -l release-assets
+      - name: Keep the assets for the release job
+        if: needs.version.outputs.release == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-${{ matrix.target }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    name: release
+    needs: [version, build]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release-assets
+      - name: Write SHA256SUMS
+        working-directory: release-assets
+        run: |
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish the release
+        run: |
+          gh release create "v$VERSION" release-assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "v$VERSION" \
+            --notes "Install with: curl -fsSL https://raw.githubusercontent.com/$CI_REPOSITORY/$CI_REF/install-package.sh | sh -s ${GITHUB_REPOSITORY#*/}"
+        env:
+          GH_TOKEN: ${{ github.token }}
