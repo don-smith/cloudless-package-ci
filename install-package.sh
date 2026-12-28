@@ -13,6 +13,9 @@
 # CLOUDLESS_INSTALL_UNAME_M and CLOUDLESS_INSTALL_TTY (where answers are read from).
 
 set -eu
+# Packages refuse to run below a group- or other-writable folder, so everything this script
+# creates is private to you.
+umask 077
 
 OWNER=don-smith
 REPOSITORIES="cloudless-agent cloudless-external-gateway cloudless-markdown-artifacts cloudless-skillsets"
@@ -205,7 +208,9 @@ identity=${top##*/}
 case $identity in
   '' | *[!a-z0-9.-]*) fail "$zip_name does not hold a single Package folder" ;;
 esac
-[ -d "$top" ] && [ -f "$top/cloudless.package.json" ] || fail "$zip_name does not hold a Package folder"
+if [ ! -d "$top" ] || [ ! -f "$top/cloudless.package.json" ]; then
+  fail "$zip_name does not hold a Package folder"
+fi
 
 if [ -e "$dir/$identity" ]; then
   mv "$dir/$identity" "$stage/old" || fail "could not move the earlier install of $identity aside"
@@ -223,6 +228,17 @@ if [ -n "$setup_name" ]; then
   chmod 0755 "$stage/$setup_name"
   mv "$stage/$setup_name" "$dir/$setup_name"
 fi
+
+# A Package such as External Gateway refuses to run when a folder above its Backend, other than
+# one owned by root, is group- or other-writable. Point out any such folder; change nothing.
+folder=$(cd "$dir" && pwd -P)
+while :; do
+  if [ -n "$(find "$folder" -prune ! -user root \( -perm -020 -o -perm -002 \) -print 2>/dev/null)" ]; then
+    say "warning: $folder is group- or other-writable, so some Packages will refuse to run. Fix it with: chmod go-w '$folder'"
+  fi
+  [ "$folder" != / ] || break
+  folder=$(dirname "$folder")
+done
 
 say "Installed $identity $version for $target into $dir/$identity"
 if [ -n "$setup_name" ]; then

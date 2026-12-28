@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -148,6 +148,24 @@ test("asks before creating the folder, and refuses without a terminal", () => {
   const accepted = install(["cloudless-skillsets", "--version", "1.2.3"], { baseUrl, home: yes, tty: join(yes, "answers") });
   assert.equal(accepted.status, 0, accepted.stderr);
   assert.ok(existsSync(join(yes, "cloudless", "desktop", "packages", identity)));
+});
+
+test("creates private folders and warns about a group-writable folder above the install", () => {
+  const { baseUrl } = release();
+  const home = scratch();
+  const result = install(["cloudless-skillsets", "--version", "1.2.3", "--yes"], { baseUrl, home });
+  assert.equal(result.status, 0, result.stderr);
+  for (const folder of ["cloudless", "cloudless/desktop", "cloudless/desktop/packages"]) {
+    assert.equal(statSync(join(home, folder)).mode & 0o022, 0, folder);
+  }
+  assert.doesNotMatch(result.stderr, new RegExp(`warning: ${home}/cloudless`));
+
+  const shared = join(scratch(), "shared");
+  mkdirSync(shared, { mode: 0o775 });
+  chmodSync(shared, 0o775);
+  const warned = install(["cloudless-skillsets", "--version", "1.2.3", "--dir", shared], { baseUrl });
+  assert.equal(warned.status, 0, warned.stderr);
+  assert.match(warned.stderr, /warning: .*shared is group- or other-writable/);
 });
 
 test("refuses a version that is not x.y.z", () => {

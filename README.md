@@ -92,7 +92,7 @@ Each zip holds one `<identity>/` folder. Before uploading, the workflow unzips e
 ## Develop
 
 ```sh
-node --test test/
+node --test "test/*.test.mjs"
 sh -n install-package.sh
 shellcheck --shell=sh install-package.sh
 actionlint

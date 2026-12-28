@@ -27,4 +27,4 @@ jobs:
         run: |
           sh -n install-package.sh
           if command -v shellcheck >/dev/null; then shellcheck --shell=sh install-package.sh; fi
-      - run: node --test test/
+      - run: node --test "test/*.test.mjs"
