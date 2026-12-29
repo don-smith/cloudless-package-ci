@@ -5,7 +5,7 @@
 #     | sh -s <repository> [--headless] [--version <x.y.z>] [--dir <folder>] [--yes]
 #
 # Downloads the release zip for this computer, checks it against the release's SHA256SUMS and
-# unzips it into the packages folder, replacing an earlier install of the same Package. With
+# unzips it into the folder you choose, replacing an earlier install of the same Package. With
 # --headless it also installs the Package's setup script beside it. curl does not mark downloads
 # as quarantined, so macOS runs the Backend without an xattr step.
 #
@@ -27,10 +27,11 @@ Usage: install-package.sh <repository> [--headless] [--version <x.y.z>] [--dir <
 Repositories: $REPOSITORIES
 
   --headless         Install the headless build and its setup script (Linux only).
-                     Default folder: ~/cloudless/headless/packages
+                     Suggested folder: ~/cloudless/headless/packages
   --version <x.y.z>  Install this release instead of the latest.
-  --dir <folder>     Install into this folder. Default: ~/cloudless/desktop/packages
-  --yes              Create the folder without asking.
+  --dir <folder>     Install into this folder instead of asking for one.
+                     Suggested folder: ~/cloudless/desktop/packages
+  --yes              Ask nothing: use the default folder or --dir, and create it if needed.
 EOF
 }
 
@@ -172,12 +173,35 @@ if [ "$headless" -eq 1 ]; then
   if [ -n "$setup_name" ]; then download_checked "$setup_name"; fi
 fi
 
+tty=${CLOUDLESS_INSTALL_TTY:-/dev/tty}
+chosen=0
 if [ -z "$dir" ]; then
   if [ "$headless" -eq 1 ]; then dir="$HOME/cloudless/headless/packages"; else dir="$HOME/cloudless/desktop/packages"; fi
+  if [ "$yes" -eq 0 ] && (: <"$tty") 2>/dev/null; then
+    exec 3<"$tty"
+    while [ "$chosen" -eq 0 ]; do
+      printf 'Install into which folder? Press Enter for the default.\n[%s] ' "$dir" >&2
+      answer=""
+      read -r answer <&3 || [ -n "$answer" ] || fail "no folder chosen; nothing was installed"
+      chosen=1
+      # A bare word is asked again, so that a habitual "y" or "n" does not become a folder name.
+      case $answer in
+        '') ;;
+        /*) dir=$answer ;;
+        '~') dir=$HOME ;;
+        '~/'*) dir=$HOME/${answer#??} ;;
+        . | .. | ./* | ../*) dir=$PWD/$answer ;;
+        *)
+          say "Enter a path that starts with /, ~/ or ./"
+          chosen=0
+          ;;
+      esac
+    done
+    exec 3<&-
+  fi
 fi
 if [ ! -d "$dir" ]; then
-  tty=${CLOUDLESS_INSTALL_TTY:-/dev/tty}
-  if [ "$yes" -eq 1 ]; then
+  if [ "$yes" -eq 1 ] || [ "$chosen" -eq 1 ]; then
     :
   elif (: <"$tty") 2>/dev/null; then
     printf '%s does not exist. Create it? [y/N] ' "$dir" >&2

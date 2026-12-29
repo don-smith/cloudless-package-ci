@@ -127,27 +127,90 @@ test("installs into ~/cloudless/desktop/packages or ~/cloudless/headless/package
   assert.ok(existsSync(join(home, "cloudless", "headless", "packages", identity, "cloudless.package.json")));
 });
 
-test("asks before creating the folder, and refuses without a terminal", () => {
+// Runs a desktop install that reads `answers` as if they were typed at the terminal.
+function installAnswering(answers, { args = [], home = scratch() } = {}) {
   const { baseUrl } = release();
+  const tty = join(scratch(), "answers");
+  writeFileSync(tty, answers);
+  return { home, result: install(["cloudless-skillsets", "--version", "1.2.3", ...args], { baseUrl, home, tty }) };
+}
 
-  const noTerminal = scratch();
-  const refused = install(["cloudless-skillsets", "--version", "1.2.3"], { baseUrl, home: noTerminal });
-  assert.notEqual(refused.status, 0);
-  assert.match(refused.stderr, /rerun with --yes/);
-  assert.equal(existsSync(join(noTerminal, "cloudless")), false);
+test("asks for the folder and uses the default on Enter, whether or not it exists", () => {
+  const { home, result } = installAnswering("\n");
+  const packages = join(home, "cloudless", "desktop", "packages");
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stderr.includes(`[${packages}]`), result.stderr);
+  assert.equal(marker(packages), "desktop");
 
-  const no = scratch();
-  writeFileSync(join(no, "answers"), "n\n");
-  const declined = install(["cloudless-skillsets", "--version", "1.2.3"], { baseUrl, home: no, tty: join(no, "answers") });
+  const again = installAnswering("\n", { home }).result;
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stderr, /Install into which folder\?/);
+  assert.match(again.stderr, /reload/);
+});
+
+test("installs into a typed folder, creating it, and expands ~", () => {
+  const typed = join(scratch(), "my packages", "nested");
+  const absolute = installAnswering(`${typed}\n`);
+  assert.equal(absolute.result.status, 0, absolute.result.stderr);
+  assert.equal(marker(typed), "desktop");
+  assert.equal(existsSync(join(absolute.home, "cloudless")), false);
+
+  const tilde = installAnswering("~/elsewhere\n");
+  assert.equal(tilde.result.status, 0, tilde.result.stderr);
+  assert.equal(marker(join(tilde.home, "elsewhere")), "desktop");
+});
+
+test("asks again after an answer that is not a path, and installs nothing without an answer", () => {
+  const retried = installAnswering("y\n~/elsewhere\n");
+  assert.equal(retried.result.status, 0, retried.result.stderr);
+  assert.match(retried.result.stderr, /Enter a path that starts with/);
+  assert.equal(marker(join(retried.home, "elsewhere")), "desktop");
+
+  const ended = installAnswering("");
+  assert.notEqual(ended.result.status, 0);
+  assert.match(ended.result.stderr, /nothing was installed/);
+  assert.deepEqual(readdirSync(ended.home), []);
+});
+
+test("--dir and --yes skip the folder question", () => {
+  const dir = scratch();
+  const named = installAnswering("~/elsewhere\n", { args: ["--dir", dir] });
+  assert.equal(named.result.status, 0, named.result.stderr);
+  assert.doesNotMatch(named.result.stderr, /which folder/);
+  assert.equal(marker(dir), "desktop");
+
+  const yes = installAnswering("~/elsewhere\n", { args: ["--yes"] });
+  assert.equal(yes.result.status, 0, yes.result.stderr);
+  assert.doesNotMatch(yes.result.stderr, /which folder/);
+  assert.equal(marker(join(yes.home, "cloudless", "desktop", "packages")), "desktop");
+});
+
+test("asks before creating a missing --dir folder", () => {
+  const dir = join(scratch(), "missing");
+  const declined = installAnswering("n\n", { args: ["--dir", dir] }).result;
   assert.notEqual(declined.status, 0);
   assert.match(declined.stderr, /Create it\? \[y\/N\]/);
-  assert.equal(existsSync(join(no, "cloudless")), false);
+  assert.equal(existsSync(dir), false);
 
-  const yes = scratch();
-  writeFileSync(join(yes, "answers"), "y\n");
-  const accepted = install(["cloudless-skillsets", "--version", "1.2.3"], { baseUrl, home: yes, tty: join(yes, "answers") });
+  const accepted = installAnswering("y\n", { args: ["--dir", dir] }).result;
   assert.equal(accepted.status, 0, accepted.stderr);
-  assert.ok(existsSync(join(yes, "cloudless", "desktop", "packages", identity)));
+  assert.equal(marker(dir), "desktop");
+});
+
+test("without a terminal, uses an existing default folder and refuses to create one", () => {
+  const { baseUrl } = release();
+  const home = scratch();
+  const args = ["cloudless-skillsets", "--version", "1.2.3"];
+  const refused = install(args, { baseUrl, home });
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /rerun with --yes/);
+  assert.equal(existsSync(join(home, "cloudless")), false);
+
+  const packages = join(home, "cloudless", "desktop", "packages");
+  mkdirSync(packages, { recursive: true });
+  const existing = install(args, { baseUrl, home });
+  assert.equal(existing.status, 0, existing.stderr);
+  assert.equal(marker(packages), "desktop");
 });
 
 test("creates private folders and warns about a group-writable folder above the install", () => {

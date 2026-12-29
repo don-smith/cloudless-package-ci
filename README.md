@@ -15,16 +15,16 @@ Run this in a terminal, with the Package's repository name at the end:
 curl -fsSL https://raw.githubusercontent.com/don-smith/cloudless-package-ci/main/install-package.sh | sh -s cloudless-agent
 ```
 
-The script downloads the latest release for your computer, checks it against the release's `SHA256SUMS`, and unzips it into `~/cloudless/desktop/packages/<identity>/`. It asks before creating that folder. Then, in Cloudless, install the Package from that folder. To update, run the same command again and reload the Package in Cloudless.
+The script downloads the latest release for your computer, checks it against the release's `SHA256SUMS`, and asks which folder to install into. Press Enter to accept `~/cloudless/desktop/packages`, or type another path that starts with `/`, `~/` or `./`. The script creates the folder if needed and unzips the Package into `<folder>/<identity>/`. Then, in Cloudless, install the Package from that `<identity>` folder. To update, run the same command again, choose the same folder, and reload the Package in Cloudless.
 
 Options, after the repository name:
 
 | Option | Effect |
 |---|---|
-| `--headless` | Install the headless build and the Package's setup script into `~/cloudless/headless/packages/` (Linux only). |
+| `--headless` | Install the headless build and the Package's setup script (Linux only). The suggested folder is `~/cloudless/headless/packages`. |
 | `--version <x.y.z>` | Install that release instead of the latest. |
-| `--dir <folder>` | Install into another folder. |
-| `--yes` | Create the folder without asking. |
+| `--dir <folder>` | Install into this folder instead of asking for one. If it does not exist, the script asks before creating it. |
+| `--yes` | Ask nothing: use the default folder or `--dir`, and create it if needed. |
 
 Releases cover macOS on Apple silicon (`aarch64-apple-darwin`) and Linux on x86_64 (`x86_64-unknown-linux-gnu`).
 
