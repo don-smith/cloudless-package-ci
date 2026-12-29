@@ -188,8 +188,8 @@ if [ -z "$dir" ]; then
       case $answer in
         '') ;;
         /*) dir=$answer ;;
-        '~') dir=$HOME ;;
-        '~/'*) dir=$HOME/${answer#??} ;;
+        \~) dir=$HOME ;;
+        \~/*) dir=$HOME/${answer#??} ;;
         . | .. | ./* | ../*) dir=$PWD/$answer ;;
         *)
           say "Enter a path that starts with /, ~/ or ./"
